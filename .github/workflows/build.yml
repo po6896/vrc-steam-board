@@ -20,21 +20,29 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     env:
       TZ: Asia/Tokyo
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: sudo apt-get install -y fonts-noto-cjk && pip install pillow
       - run: python build.py
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      # アップロード直後は成果物が一覧に出ず公開が失敗することがある (actions/deploy-pages#451)。
+      # 同じ実行の再実行では直らないので、ここで待ってもう一度だけ試す
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
       # 公開リポジトリは 60 日コミットが無いと定期実行が止まる。有効化 API を叩いて期限を延ばす
       - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/build.yml/enable"
         env:
